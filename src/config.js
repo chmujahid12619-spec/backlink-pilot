@@ -58,9 +58,6 @@ export async function loadConfig(customPath) {
 export function utmUrl(config, source) {
   const base = config.utm?.base_url || config.product.url;
 
-  // Preserve the configured URL exactly when campaign tracking is disabled.
-  if (config.utm?.enabled === false) return base;
-
   let url;
   try {
     url = new URL(base);
@@ -70,6 +67,9 @@ export function utmUrl(config, source) {
   if (!['http:', 'https:'].includes(url.protocol)) {
     throw new Error('UTM base URL must use HTTP or HTTPS.');
   }
+
+  // Validate even when tracking is disabled, but preserve the exact configured URL.
+  if (config.utm?.enabled === false) return base;
 
   // URLSearchParams safely encodes values and preserves existing query/hash data.
   url.searchParams.set('utm_source', String(source ?? 'unknown'));
