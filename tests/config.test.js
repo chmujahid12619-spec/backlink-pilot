@@ -3,55 +3,57 @@ import assert from 'node:assert/strict';
 import { utmUrl } from '../src/config.js';
 
 describe('utmUrl', () => {
-  it('appends UTM params by default', () => {
+  it('appends default UTM params', () => {
     const config = { product: { url: 'https://example.com' } };
-    const result = utmUrl(config, 'testsite');
-    assert.equal(result, 'https://example.com?utm_source=testsite&utm_medium=directory&utm_campaign=backlink');
+    assert.equal(
+      utmUrl(config, 'testsite'),
+      'https://example.com/?utm_source=testsite&utm_medium=directory&utm_campaign=backlink',
+    );
   });
 
-  it('uses utm.base_url when provided', () => {
+  it('uses configured base URL and campaign values', () => {
     const config = {
       product: { url: 'https://example.com' },
       utm: { base_url: 'https://custom.com', medium: 'social', campaign: 'launch' },
     };
-    const result = utmUrl(config, 'twitter');
-    assert.equal(result, 'https://custom.com?utm_source=twitter&utm_medium=social&utm_campaign=launch');
+    assert.equal(
+      utmUrl(config, 'twitter'),
+      'https://custom.com/?utm_source=twitter&utm_medium=social&utm_campaign=launch',
+    );
   });
 
-  it('returns clean URL when utm.enabled is false', () => {
-    const config = {
-      product: { url: 'https://example.com' },
-      utm: { enabled: false, base_url: 'https://example.com' },
-    };
-    const result = utmUrl(config, 'testsite');
-    assert.equal(result, 'https://example.com');
+  it('preserves existing query parameters and fragments', () => {
+    const config = { product: { url: 'https://example.com/pricing?ref=home#plans' } };
+    const result = new URL(utmUrl(config, 'directory'));
+    assert.equal(result.searchParams.get('ref'), 'home');
+    assert.equal(result.searchParams.get('utm_source'), 'directory');
+    assert.equal(result.hash, '#plans');
   });
 
-  it('returns clean product.url when utm.enabled is false and no base_url', () => {
+  it('encodes UTM values and replaces existing UTM keys', () => {
     const config = {
-      product: { url: 'https://example.com' },
-      utm: { enabled: false },
+      product: { url: 'https://example.com/?utm_source=old' },
+      utm: { medium: 'community listing', campaign: 'launch & grow' },
     };
-    const result = utmUrl(config, 'testsite');
-    assert.equal(result, 'https://example.com');
+    const result = new URL(utmUrl(config, 'site name & category'));
+    assert.equal(result.searchParams.get('utm_source'), 'site name & category');
+    assert.equal(result.searchParams.get('utm_medium'), 'community listing');
+    assert.equal(result.searchParams.get('utm_campaign'), 'launch & grow');
+    assert.equal(result.searchParams.getAll('utm_source').length, 1);
   });
 
-  it('appends UTM when utm.enabled is true', () => {
-    const config = {
-      product: { url: 'https://example.com' },
-      utm: { enabled: true },
-    };
-    const result = utmUrl(config, 'testsite');
-    assert.match(result, /utm_source=testsite/);
+  it('returns the configured URL unchanged when tracking is disabled', () => {
+    const base = 'https://example.com/path?ref=direct#pricing';
+    assert.equal(
+      utmUrl({ product: { url: base }, utm: { enabled: false } }, 'ignored'),
+      base,
+    );
   });
 
-  it('appends UTM when utm.enabled is not set (backwards compat)', () => {
-    const config = {
-      product: { url: 'https://example.com' },
-      utm: { medium: 'dir' },
-    };
-    const result = utmUrl(config, 'x');
-    assert.match(result, /utm_source=x/);
-    assert.match(result, /utm_medium=dir/);
+  it('rejects non-HTTP URL schemes', () => {
+    assert.throws(
+      () => utmUrl({ product: { url: 'javascript:alert(1)' } }, 'source'),
+      /HTTP or HTTPS/,
+    );
   });
 });

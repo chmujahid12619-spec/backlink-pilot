@@ -2,18 +2,16 @@
 
 import { readFileSync, existsSync } from 'fs';
 import { parse } from 'yaml';
-import { resolve, dirname } from 'path';
-import { fileURLToPath } from 'url';
 
 const CONFIG_FILES = ['config.yaml', 'config.yml', 'backlink-pilot.yaml'];
 
 export async function loadConfig(customPath) {
   let configPath = customPath;
-  
+
   if (!configPath) {
-    for (const f of CONFIG_FILES) {
-      if (existsSync(f)) {
-        configPath = f;
+    for (const file of CONFIG_FILES) {
+      if (existsSync(file)) {
+        configPath = file;
         break;
       }
     }
@@ -24,17 +22,34 @@ export async function loadConfig(customPath) {
     process.exit(1);
   }
 
-  const raw = readFileSync(configPath, 'utf-8');
-  const config = parse(raw);
+  let config;
+  try {
+    config = parse(readFileSync(configPath, 'utf-8'));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Unable to parse config file "${configPath}": ${detail}`, { cause: error });
+  }
 
-  // Validate required fields
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    throw new Error('Configuration must be a YAML mapping.');
+  }
+
   const required = ['product.name', 'product.url', 'product.description', 'product.email'];
   for (const path of required) {
-    const val = path.split('.').reduce((o, k) => o?.[k], config);
-    if (!val) {
-      console.error(`❌ Missing required config: ${path}`);
-      process.exit(1);
+    const value = path.split('.').reduce((current, key) => current?.[key], config);
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new Error(`Missing or invalid required config: ${path}`);
     }
+  }
+
+  let productUrl;
+  try {
+    productUrl = new URL(config.product.url);
+  } catch {
+    throw new Error('product.url must be an absolute HTTP(S) URL.');
+  }
+  if (!['http:', 'https:'].includes(productUrl.protocol)) {
+    throw new Error('product.url must use HTTP or HTTPS.');
   }
 
   return config;
@@ -43,10 +58,22 @@ export async function loadConfig(customPath) {
 export function utmUrl(config, source) {
   const base = config.utm?.base_url || config.product.url;
 
-  // Allow disabling UTM parameters entirely
+  // Preserve the configured URL exactly when campaign tracking is disabled.
   if (config.utm?.enabled === false) return base;
 
-  const medium = config.utm?.medium || 'directory';
-  const campaign = config.utm?.campaign || 'backlink';
-  return `${base}?utm_source=${source}&utm_medium=${medium}&utm_campaign=${campaign}`;
+  let url;
+  try {
+    url = new URL(base);
+  } catch {
+    throw new Error('UTM base URL must be an absolute HTTP(S) URL.');
+  }
+  if (!['http:', 'https:'].includes(url.protocol)) {
+    throw new Error('UTM base URL must use HTTP or HTTPS.');
+  }
+
+  // URLSearchParams safely encodes values and preserves existing query/hash data.
+  url.searchParams.set('utm_source', String(source ?? 'unknown'));
+  url.searchParams.set('utm_medium', String(config.utm?.medium || 'directory'));
+  url.searchParams.set('utm_campaign', String(config.utm?.campaign || 'backlink'));
+  return url.toString();
 }
