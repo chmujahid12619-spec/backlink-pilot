@@ -55,5 +55,12 @@ describe('utmUrl', () => {
       () => utmUrl({ product: { url: 'javascript:alert(1)' } }, 'source'),
       /HTTP or HTTPS/,
     );
+    assert.throws(
+      () => utmUrl({
+        product: { url: 'https://example.com' },
+        utm: { enabled: false, base_url: 'javascript:alert(1)' },
+      }, 'source'),
+      /HTTP or HTTPS/,
+    );
   });
 });
